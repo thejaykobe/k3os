@@ -68,8 +68,24 @@ func NewToMap() mapper.Mapper {
 
 func NewToSlice() mapper.Mapper {
 	return NewTypeConverter("array[string]", func(val interface{}) interface{} {
-		if str, ok := val.(string); ok {
-			return []string{str}
+		switch v := val.(type) {
+		case string:
+			return []string{v}
+		case []interface{}:
+			// YAML numbers (e.g. port lists) arrive as float64; stringify
+			// scalars so they decode into []string.
+			out := make([]interface{}, len(v))
+			for i, e := range v {
+				switch e.(type) {
+				case float64, float32, int, int64, int32, bool:
+					out[i] = convert.ToString(e)
+				default:
+					out[i] = e
+				}
+			}
+			return out
+		case float64, float32, int, int64, int32, bool:
+			return []string{convert.ToString(v)}
 		}
 		return val
 	})
