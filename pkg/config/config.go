@@ -21,6 +21,7 @@ type K3OS struct {
 	Environment    map[string]string `json:"environment,omitempty"`
 	Taints         []string          `json:"taints,omitempty"`
 	Install        *Install          `json:"install,omitempty"`
+	Firewall       *Firewall         `json:"firewall,omitempty"`
 }
 
 type Wifi struct {
@@ -38,6 +39,34 @@ type Install struct {
 	NoFormat  bool   `json:"noFormat,omitempty"`
 	Debug     bool   `json:"debug,omitempty"`
 	TTY       string `json:"tty,omitempty"`
+}
+
+// Firewall configures the host firewall (pkg/firewall). It is off unless
+// Enabled is set. When on, everything addressed to the node is dropped
+// except established traffic, traffic from trusted interfaces/sources and
+// the ports opened by Profile plus TCPPorts/UDPPorts.
+type Firewall struct {
+	Enabled bool `json:"enabled,omitempty"`
+	// Profile picks the default open ports: "single-node" (the default:
+	// tcp 6443, 80, 443) or "none" (only TCPPorts/UDPPorts).
+	Profile string `json:"profile,omitempty"`
+	// AllowSSH opens tcp/22. SSH is blocked by default when the firewall is
+	// on (trustedSources can still reach it).
+	AllowSSH bool `json:"allowSsh,omitempty"`
+	// TCPPorts and UDPPorts open extra ports; each entry is a port ("8443")
+	// or an inclusive range ("30000-32767").
+	TCPPorts []string `json:"tcpPorts,omitempty"`
+	UDPPorts []string `json:"udpPorts,omitempty"`
+	// TrustedSources are CIDRs or addresses allowed to reach any port, e.g.
+	// a management subnet or the other nodes of a multi-node cluster.
+	TrustedSources []string `json:"trustedSources,omitempty"`
+	// TrustedInterfaces are added to the built-in trusted set (lo and the
+	// flannel/cni interfaces). A trailing "+" matches a prefix.
+	TrustedInterfaces []string `json:"trustedInterfaces,omitempty"`
+	// DisablePing drops ICMP echo requests (allowed by default).
+	DisablePing bool `json:"disablePing,omitempty"`
+	// LogDropped logs dropped packets (rate limited) with prefix "k3os-fw: ".
+	LogDropped bool `json:"logDropped,omitempty"`
 }
 
 type CloudConfig struct {

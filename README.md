@@ -308,6 +308,13 @@ k3os:
   taints:
   - key1=value1:NoSchedule
   - key1=value1:NoExecute
+  firewall:
+    enabled: true
+    allow_ssh: true
+    tcp_ports:
+    - 8443
+    trusted_sources:
+    - 192.168.10.0/24
 ```
 
 Refer to the [configuration reference](#configuration-reference) for full details of each
@@ -714,6 +721,64 @@ k3os:
   taints:
   - "key1=value1:NoSchedule"
   - "key1=value1:NoExecute"
+```
+
+### `k3os.firewall`
+
+An iptables host firewall that closes every port on the node except the ones a
+single-node deployment needs. It is **off** unless `enabled` is set. When on, traffic
+addressed to the node is dropped unless it is:
+
+- a reply to a connection the node or a pod made (conntrack ESTABLISHED/RELATED),
+- from a trusted interface: `lo`, `cni0` and the flannel interfaces (so pods can still
+  reach the kubelet, the API server and hostPorts), plus `trusted_interfaces`,
+- from one of `trusted_sources`, which may reach every port,
+- ICMP echo (unless `disable_ping`), ICMPv6 neighbor discovery and DHCP replies,
+- to an open port: the profile's ports, tcp/22 if `allow_ssh`, and `tcp_ports`/`udp_ports`.
+
+**SSH (tcp/22) is blocked by default.** Set `allow_ssh: true` to open it, or list your
+management network under `trusted_sources`. Console access is unaffected.
+
+The rules sit in a `K3OS-FIREWALL` chain at the top of the `mangle` table's `PREROUTING`
+chain, which runs before kube-proxy and the CNI rewrite addresses. NodePorts and
+`LoadBalancer` services published by ServiceLB are therefore closed too, unless their port
+is listed. kube-proxy, flannel and network-policy resyncs do not touch the chain. Packets
+from outside the node addressed straight into the pod or service network (`--cluster-cidr`
+and `--service-cidr` from `k3s_args`, default `10.42.0.0/16` and `10.43.0.0/16`) are
+dropped, so the only way in is a published port.
+
+| Key                  | Default       | Description |
+|----------------------|---------------|-------------|
+| `enabled`            | `false`       | Turn the firewall on. |
+| `profile`            | `single-node` | `single-node` opens tcp 6443 (Kubernetes API), 80 and 443 (Traefik ingress). `none` opens nothing but what you list. |
+| `allow_ssh`          | `false`       | Open tcp/22. |
+| `tcp_ports`          |               | Extra TCP ports; a port (`8443`) or a range (`30000-32767`). |
+| `udp_ports`          |               | Extra UDP ports, same format. |
+| `trusted_sources`    |               | IPv4/IPv6 addresses or CIDRs allowed to reach every port. |
+| `trusted_interfaces` |               | Extra interfaces treated like `lo`; a trailing `+` matches a prefix (`cali+`). Needed for CNIs other than flannel. |
+| `disable_ping`       | `false`       | Drop ICMP echo requests. |
+| `log_dropped`        | `false`       | Log dropped packets (rate limited) with the prefix `k3os-fw: `. |
+
+The firewall is applied at boot by the `firewall` OpenRC service, before the network and
+k3s start. After editing the config, `sudo k3os config` reloads it without opening a gap;
+setting `enabled: false` and re-running it removes the rules.
+
+**Multi-node clusters**: the `single-node` profile does not open inter-node ports (kubelet
+10250, flannel VXLAN 8472/udp, WireGuard 51820-51821/udp, etcd 2379-2380, embedded registry
+5001). Put the other nodes' addresses or subnet in `trusted_sources` on every node.
+
+Example
+
+```yaml
+k3os:
+  firewall:
+    enabled: true
+    allow_ssh: true
+    tcp_ports:
+    - 30080
+    trusted_sources:
+    - 192.168.10.0/24
+    log_dropped: true
 ```
 
 ## License
