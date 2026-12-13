@@ -1,6 +1,10 @@
 #!/sbin/openrc-run
 # Host firewall driven by the k3os.firewall config section.
 #
+# Not named "firewall": that is an OpenRC virtual service (Alpine's
+# iptables/ip6tables scripts `provide firewall`), and a real service of the
+# same name is dropped from the runlevel and never started.
+#
 # `k3os config` renders /etc/k3os/firewall.rules{4,6} (see pkg/firewall);
 # this service loads them into a K3OS-FIREWALL chain hooked first into
 # mangle PREROUTING. With the firewall disabled the files are absent and
