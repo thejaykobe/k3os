@@ -8,7 +8,7 @@ FROM alpine:${ALPINE_VERSION}
 # the k3s AddOn-controller clobber loop that broke cattle-cluster-agent on
 # cert rotation).
 
-ARG RANCHER_SYSTEM_AGENT_VERSION=v0.13.3
+ARG RANCHER_SYSTEM_AGENT_VERSION=v0.13.4
 ARG ARCH
 
 RUN apk add --no-cache curl

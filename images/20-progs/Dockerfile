@@ -25,5 +25,5 @@ FROM gobuild
 COPY --from=linuxkit /output/ /output/
 COPY --from=k3os /output/ /output/
 WORKDIR /output
-RUN git clone --branch v0.9.4 https://github.com/ahmetb/kubectx.git \
+RUN git clone --branch v0.11.0 https://github.com/ahmetb/kubectx.git \
  && chmod -v +x kubectx/kubectx kubectx/kubens
