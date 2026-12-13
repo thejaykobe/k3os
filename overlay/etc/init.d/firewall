@@ -1,0 +1,73 @@
+#!/sbin/openrc-run
+# Host firewall driven by the k3os.firewall config section.
+#
+# `k3os config` renders /etc/k3os/firewall.rules{4,6} (see pkg/firewall);
+# this service loads them into a K3OS-FIREWALL chain hooked first into
+# mangle PREROUTING. With the firewall disabled the files are absent and
+# start/reload remove any chain left from an earlier run.
+
+description="k3os host firewall (k3os.firewall in config.yaml)"
+extra_started_commands="reload"
+
+RULES4=/etc/k3os/firewall.rules4
+RULES6=/etc/k3os/firewall.rules6
+CHAIN=K3OS-FIREWALL
+
+depend()
+{
+	after sysctl modules firewall-icmp
+	before net connman k3s-service
+	need localmount
+}
+
+_remove() {
+	local cmd="$1"
+	command -v "$cmd" >/dev/null 2>&1 || return 0
+	$cmd -w -t mangle -D PREROUTING -j $CHAIN 2>/dev/null || true
+	$cmd -w -t mangle -F $CHAIN 2>/dev/null || true
+	$cmd -w -t mangle -X $CHAIN 2>/dev/null || true
+}
+
+_apply() {
+	local cmd="$1" file="$2"
+	command -v "$cmd" >/dev/null 2>&1 || return 0
+	if [ ! -s "$file" ]; then
+		_remove "$cmd"
+		return 0
+	fi
+	# Declaring the chain in the file flushes and refills it in a single
+	# transaction, so a reload never leaves the node open.
+	${cmd}-restore -w --noflush < "$file" || return 1
+	if ! $cmd -w -t mangle -C PREROUTING -j $CHAIN 2>/dev/null; then
+		$cmd -w -t mangle -I PREROUTING 1 -j $CHAIN || return 1
+	fi
+}
+
+_load() {
+	if [ ! -s "$RULES4" ]; then
+		einfo "k3os.firewall is disabled"
+	fi
+	_apply iptables "$RULES4" || return 1
+	# IPv6 may be disabled on the node; do not fail the service for it.
+	_apply ip6tables "$RULES6" || ewarn "Could not load IPv6 firewall rules"
+	return 0
+}
+
+start() {
+	ebegin "Loading k3os firewall rules"
+	_load
+	eend $?
+}
+
+reload() {
+	ebegin "Reloading k3os firewall rules"
+	_load
+	eend $?
+}
+
+stop() {
+	ebegin "Removing k3os firewall rules"
+	_remove iptables
+	_remove ip6tables
+	eend 0
+}

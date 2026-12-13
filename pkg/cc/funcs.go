@@ -12,6 +12,7 @@ import (
 
 	"github.com/thejaykobe/k3os/pkg/command"
 	"github.com/thejaykobe/k3os/pkg/config"
+	"github.com/thejaykobe/k3os/pkg/firewall"
 	"github.com/thejaykobe/k3os/pkg/hostname"
 	"github.com/thejaykobe/k3os/pkg/mode"
 	"github.com/thejaykobe/k3os/pkg/module"
@@ -28,6 +29,18 @@ func ApplyModules(cfg *config.CloudConfig) error {
 
 func ApplySysctls(cfg *config.CloudConfig) error {
 	return sysctl.ConfigureSysctl(cfg)
+}
+
+// ApplyFirewall writes the firewall rule files at boot; the firewall service
+// in the boot runlevel loads them before the network and k3s come up.
+func ApplyFirewall(cfg *config.CloudConfig) error {
+	return firewall.Write(cfg)
+}
+
+// ApplyFirewallReload rewrites the rule files and reloads the firewall
+// service so config changes apply without a reboot.
+func ApplyFirewallReload(cfg *config.CloudConfig) error {
+	return firewall.Reload(cfg)
 }
 
 func ApplyHostname(cfg *config.CloudConfig) error {
