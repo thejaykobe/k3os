@@ -31,7 +31,7 @@ func ApplySysctls(cfg *config.CloudConfig) error {
 	return sysctl.ConfigureSysctl(cfg)
 }
 
-// ApplyFirewall writes the firewall rule files at boot; the firewall service
+// ApplyFirewall writes the firewall rule files at boot; the k3os-firewall service
 // in the boot runlevel loads them before the network and k3s come up.
 func ApplyFirewall(cfg *config.CloudConfig) error {
 	return firewall.Write(cfg)

@@ -759,7 +759,7 @@ dropped, so the only way in is a published port.
 | `disable_ping`       | `false`       | Drop ICMP echo requests. |
 | `log_dropped`        | `false`       | Log dropped packets (rate limited) with the prefix `k3os-fw: `. |
 
-The firewall is applied at boot by the `firewall` OpenRC service, before the network and
+The firewall is applied at boot by the `k3os-firewall` OpenRC service, before the network and
 k3s start. After editing the config, `sudo k3os config` reloads it without opening a gap;
 setting `enabled: false` and re-running it removes the rules.
 
