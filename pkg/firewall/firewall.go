@@ -1,5 +1,6 @@
 // Package firewall turns the k3os.firewall config into iptables-restore
-// rule sets that the OpenRC "firewall" service (overlay/etc/init.d/firewall)
+// rule sets that the OpenRC "k3os-firewall" service
+// (overlay/etc/init.d/k3os-firewall)
 // loads.
 //
 // The rules live in a K3OS-FIREWALL chain hooked first into the mangle
@@ -33,7 +34,7 @@ const (
 	// /etc is a per-boot tmpfs (libexec/k3os/bootstrap), so the files are
 	// regenerated every boot and never go stale.
 	RulesDir = "/etc/k3os"
-	initd    = "/etc/init.d/firewall"
+	initd    = "/etc/init.d/k3os-firewall"
 )
 
 var (
@@ -282,7 +283,7 @@ func appendUnique(list []string, s string) []string {
 }
 
 // Write generates the rule files, or removes them when the firewall is off,
-// so the firewall service loads (or clears) the right state.
+// so the k3os-firewall service loads (or clears) the right state.
 func Write(cfg *config.CloudConfig) error {
 	fw := cfg.K3OS.Firewall
 	if fw == nil || !fw.Enabled {
@@ -313,7 +314,7 @@ func Write(cfg *config.CloudConfig) error {
 	return os.WriteFile(RulesV6, []byte(rules.V6), 0600)
 }
 
-// Reload writes the rule files and applies them through the firewall
+// Reload writes the rule files and applies them through the k3os-firewall
 // service: reload if it runs, start it if the firewall was just enabled.
 func Reload(cfg *config.CloudConfig) error {
 	if err := Write(cfg); err != nil {
