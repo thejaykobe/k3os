@@ -59,7 +59,18 @@ setup_services()
     for what in unknown $(virt-what || true); do
         case $what in
             kvm|qemu)
-                ln -s /etc/init.d/qemu-guest-agent /etc/runlevels/boot/
+                # Proxmox, libvirt, OpenStack: only when the host exposes
+                # the agent channel (Proxmox: VM Options > QEMU Guest
+                # Agent), or qemu-ga fails to start on every boot.
+                for port in /sys/class/virtio-ports/*/name; do
+                    if [ "$(cat "$port" 2>/dev/null)" = org.qemu.guest_agent.0 ]; then
+                        ln -sf /etc/init.d/qemu-guest-agent /etc/runlevels/boot/
+                    fi
+                done
+                ;;
+            xen-hvm|xen-domU)
+                # XCP-ng / XenServer guest (never dom0).
+                ln -sf /etc/init.d/xe-guest-utilities /etc/runlevels/boot/
                 ;;
             vmware)
                 # vmtoolsd exits at once off VMware, which OpenRC reports
