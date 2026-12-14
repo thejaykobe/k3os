@@ -6,11 +6,11 @@
 
 ## Maintenance lifecycle
 
-Each release is tagged on three active branches, one per k3s minor. The actively-maintained set is `v1.34.x`, `v1.35.x`, `v1.36.x`. Earlier minors (`v1.30.x`, `v1.33.x`) are frozen at their final `-1.0.1` tag; nodes still on them see no new upgrades.
+Each release is tagged on three active branches, one per k3s minor. The actively-maintained set is `v1.35.x`, `v1.36.x`, `v1.37.x`. `v1.34.x` is frozen at `v1.34.12_k3s1-1.0.6-rc1`, and earlier minors (`v1.30.x`, `v1.33.x`) at their final `-1.0.1` tag; nodes still on them see no new upgrades until they move to a maintained channel.
 
 ## Per-minor upgrade channels
 
-Every image ships the channel plan for each maintained minor (`k3os-1-34.yaml`, `k3os-1-35.yaml`, `k3os-1-36.yaml`) under [overlay/share/rancher/k3s/server/manifests/system-upgrade-plans](https://github.com/thejaykobe/k3os/tree/v1.36.x/overlay/share/rancher/k3s/server/manifests/system-upgrade-plans). The dashed filenames are required: k3s derives an AddOn name by truncating at the first dot, so `k3os-1.NN.yaml` collapsed into a single `k3os-1` AddOn and the plans clobbered each other on reconcile. Dashes keep each plan's AddOn identity unique.
+Every image ships a channel plan for each maintained minor (`k3os-1-35.yaml`, `k3os-1-36.yaml`, `k3os-1-37.yaml`), plus the frozen `k3os-1-34.yaml`, under [overlay/share/rancher/k3s/server/manifests/system-upgrade-plans](https://github.com/thejaykobe/k3os/tree/v1.36.x/overlay/share/rancher/k3s/server/manifests/system-upgrade-plans). The dashed filenames are required: k3s derives an AddOn name by truncating at the first dot, so `k3os-1.NN.yaml` collapsed into a single `k3os-1` AddOn and the plans clobbered each other on reconcile. Dashes keep each plan's AddOn identity unique.
 
 To put a node on a channel, label it:
 
@@ -36,6 +36,81 @@ If you have affected nodes already stuck on the old flow, the one-time cleanup i
 
 Every tag build runs `anchore/scan-action` against the just-pushed multi-arch image and uploads SARIF to the GitHub Security tab (category `grype-image`). The scan reports findings but does not fail the build; cert-rotating / dep-bumping each release keeps the finding count moving in the right direction.
 
+
+## What's new in 1.0.8
+
+Tags: `v1.35.11_k3s1-1.0.8`, `v1.36.7_k3s1-1.0.8`, `v1.37.3_k3s1-1.0.8` (kernel `5.15.0-208`,
+Go 1.26.12, refreshed userland tools). The firewall is opt-in; the guest-agent changes and
+fixes below take effect on the first boot of 1.0.8.
+
+### Host firewall (opt-in)
+
+`k3os.firewall` closes every port on the node except the Kubernetes API (6443) and the
+Traefik ingress (80/443). **SSH is blocked by default** once it is on. Before enabling it on
+a node you manage over SSH, add your management network to `trusted_sources` (or set
+`allow_ssh: true`), or you will need the console to get back in.
+
+```yaml
+k3os:
+  firewall:
+    enabled: true
+    trusted_sources:
+    - 192.168.10.0/24   # management network: may reach every port, SSH included
+    log_dropped: true   # optional: log dropped packets as "k3os-fw: ..."
+```
+
+- New nodes: put the block in `config.yaml` before installing; the rules load at boot,
+  before the network and k3s start.
+- Running nodes: edit `/var/lib/rancher/k3os/config.yaml` (or add a file under
+  `/var/lib/rancher/k3os/config.d/`), then run `sudo k3os config --firewall`. It reloads only
+  the firewall, without restarting k3s, and exits non-zero if the rules could not be applied.
+- Open SSH for a maintenance window and close it again:
+
+  ```bash
+  printf 'k3os:\n  firewall:\n    allow_ssh: true\n' | sudo tee /var/lib/rancher/k3os/config.d/90-ssh.yaml
+  sudo k3os config --firewall
+  # ...work...
+  sudo rm /var/lib/rancher/k3os/config.d/90-ssh.yaml && sudo k3os config --firewall
+  ```
+
+- Check it: `sudo rc-service k3os-firewall status`, `sudo iptables -t mangle -S K3OS-FIREWALL`,
+  and with `log_dropped`, `sudo dmesg | grep k3os-fw:`.
+- Multi-node clusters: list every node's address (or their subnet) in `trusted_sources` on
+  every node; the single-node profile does not open the inter-node ports.
+
+Full reference: [`k3os.firewall`](#k3osfirewall).
+
+### Guest agents for Xen, Proxmox and VMware
+
+The guest agent for the detected hypervisor is enabled at boot, and no other:
+
+- **XCP-ng / XenServer**: new `xe-guest-utilities`; the host shows the VM's IPs and OS.
+- **Proxmox VE** (and other KVM hosts): `qemu-guest-agent` runs only when the VM has the
+  agent channel. Enable *VM → Options → QEMU Guest Agent*, then stop and start the VM.
+- **VMware**: `open-vm-tools` now runs only on VMware.
+
+See [Hypervisor guest agents](#hypervisor-guest-agents).
+
+### Fixes
+
+- `ccapply`, `issue` and `cloud-config` no longer show as `crashed` in `rc-status` after
+  every boot, and `open-vm-tools` no longer shows as `crashed` off VMware, so `rc-status`
+  and `rc-service <name> status` reflect real failures.
+- `k3os config` no longer rewrites `write_files` entries that have not changed. Rewriting a
+  connman service file made connman drop and re-add the node's address on every run.
+
+### Upgrading to 1.0.8
+
+Upgrade as usual through your node's channel (see
+[Per-minor upgrade channels](#per-minor-upgrade-channels)); every 1.0.8 image pins all
+channel plans to 1.0.8. Upgrading never closes ports by itself: the firewall stays off until
+`enabled: true` is set. To check a node after the upgrade:
+
+```bash
+grep PRETTY /etc/os-release   # e.g. PRETTY_NAME="k3OS v1.37.3_k3s1-1.0.8"
+sudo rc-status boot           # your hypervisor's guest agent, nothing "crashed"
+sudo rc-status default
+```
 
 # k3OS
 
@@ -236,8 +311,8 @@ Kubernetes. The configuration file is found at
 
 ```
 /k3os/system/config.yaml
-/var/lib/thejaykobe/k3os/config.yaml
-/var/lib/thejaykobe/k3os/config.d/*
+/var/lib/rancher/k3os/config.yaml
+/var/lib/rancher/k3os/config.d/*
 ```
 
 The `/k3os/system/config.yaml` file is reserved for the system installation and should not be
@@ -245,7 +320,7 @@ modified on a running system. This file is usually populated by during the image
 installation process and contains important bootstrap information (such as networking or cloud-init
 data sources).
 
-The `/var/lib/thejaykobe/k3os/config.yaml` or `config.d/*` files are intended to be used at runtime.
+The `/var/lib/rancher/k3os/config.yaml` or `config.d/*` files are intended to be used at runtime.
 These files can be manipulated manually, through scripting, or managed with the Kubernetes operator.
 
 ### Sample `config.yaml`
@@ -435,15 +510,15 @@ When using an overlay install such as on Raspberry Pi (see [ARM Overlay Installa
 
 ```bash
 export K3OS_VERSION=v0.10.0
-/usr/share/thejaykobe/k3os/scripts/k3os-upgrade-rootfs
-/usr/share/thejaykobe/k3os/scripts/k3os-upgrade-kernel
+/usr/share/rancher/k3os/scripts/k3os-upgrade-rootfs
+/usr/share/rancher/k3os/scripts/k3os-upgrade-kernel
 ```
 
 You should always remember to backup your data first, and reboot after upgrading.
 
 #### Manual Upgrade Scripts Have Been DEPRECATED
 
-These scripts have been deprecated as of v0.9.0 are still on the system at `/usr/share/thejaykobe/k3os/scripts`.
+These scripts have been deprecated as of v0.9.0 are still on the system at `/usr/share/rancher/k3os/scripts`.
 
 ## Building
 
@@ -477,6 +552,10 @@ ssh_authorized_keys:
 
 A list of files to write to disk on boot. These files can be either plain text, gziped, base64 encoded,
 or base64+gzip encoded.
+
+`k3os config` writes them again on every run, except files that are already on disk with the
+same content, permissions and owner (1.0.8+). Services that watch their configuration, such as
+connman with `/var/lib/connman/*.config`, therefore only react when a file actually changes.
 
 Example
 
