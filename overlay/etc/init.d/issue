@@ -1,8 +1,16 @@
 #!/sbin/openrc-run
+#
+# One-shot: regenerates /etc/issue and exits. See ccapply for why this is a
+# start() function and not command=.
+
+description="Generate /etc/issue"
 
 depend() {
     use network-online
 }
 
-name="issue"
-command="/usr/sbin/update-issue"
+start() {
+    ebegin "Updating /etc/issue"
+    /usr/sbin/update-issue
+    eend $?
+}
