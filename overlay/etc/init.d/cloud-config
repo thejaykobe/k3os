@@ -1,9 +1,19 @@
 #!/sbin/openrc-run
+#
+# One-shot: fetches cloud metadata (k3os.data_sources, written to
+# /etc/conf.d/cloud-config as command_args) and exits. See ccapply for why
+# this is a start() function and not command=.
+
+description="Fetch cloud-config from the configured datasources"
 
 depend() {
     want network-online
     before ccapply
 }
 
-name="cloud-config"
-command="/usr/sbin/metadata"
+start() {
+    ebegin "Fetching cloud-config"
+    # command_args is word-split on purpose: one argument per datasource.
+    /usr/sbin/metadata ${command_args}
+    eend $?
+}

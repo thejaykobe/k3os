@@ -1,9 +1,17 @@
 #!/sbin/openrc-run
+#
+# One-shot: applies config.yaml (k3os config) and exits. Do not use a bare
+# command=: OpenRC then tracks it as a daemon and reports "crashed" (status
+# exit 32) as soon as the apply finishes.
+
+description="Apply the k3os configuration"
 
 depend() {
     want network-online
 }
 
-name="ccapply"
-command="/k3os/system/k3os/current/k3os"
-command_args="config"
+start() {
+    ebegin "Applying k3os configuration"
+    /k3os/system/k3os/current/k3os config
+    eend $?
+}

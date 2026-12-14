@@ -44,7 +44,7 @@ setup_services()
         ln -s /etc/init.d/$i /etc/runlevels/sysinit
     done
 
-    for i in acpid hwclock syslog bootmisc hostname sysctl modules connman dbus haveged issue open-vm-tools firewall-icmp k3os-firewall; do
+    for i in acpid hwclock syslog bootmisc hostname sysctl modules connman dbus haveged issue firewall-icmp k3os-firewall; do
         ln -s /etc/init.d/$i /etc/runlevels/boot
     done
 
@@ -60,6 +60,11 @@ setup_services()
         case $what in
             kvm|qemu)
                 ln -s /etc/init.d/qemu-guest-agent /etc/runlevels/boot/
+                ;;
+            vmware)
+                # vmtoolsd exits at once off VMware, which OpenRC reports
+                # as "crashed", so only enable it where it can run.
+                ln -s /etc/init.d/open-vm-tools /etc/runlevels/boot/
                 ;;
             microsoft|hyperv)
                 ln -s /etc/init.d/hv_kvp_daemon /etc/runlevels/boot/
