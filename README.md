@@ -62,11 +62,13 @@ k3os:
 - New nodes: put the block in `config.yaml` before installing; the rules load at boot,
   before the network and k3s start.
 - Running nodes: edit `/var/lib/rancher/k3os/config.yaml` (or add a file under
-  `/var/lib/rancher/k3os/config.d/`), then run `sudo k3os config --firewall`. It reloads only
+  `/var/lib/rancher/k3os/config.d/`, which does not exist on a new install until you create
+  it), then run `sudo k3os config --firewall`. It reloads only
   the firewall, without restarting k3s, and exits non-zero if the rules could not be applied.
 - Open SSH for a maintenance window and close it again:
 
   ```bash
+  sudo mkdir -p /var/lib/rancher/k3os/config.d
   printf 'k3os:\n  firewall:\n    allow_ssh: true\n' | sudo tee /var/lib/rancher/k3os/config.d/90-ssh.yaml
   sudo k3os config --firewall
   # ...work...
