@@ -775,8 +775,20 @@ dropped, so the only way in is a published port.
 | `log_dropped`        | `false`       | Log dropped packets (rate limited) with the prefix `k3os-fw: `. |
 
 The firewall is applied at boot by the `k3os-firewall` OpenRC service, before the network and
-k3s start. After editing the config, `sudo k3os config` reloads it without opening a gap;
-setting `enabled: false` and re-running it removes the rules.
+k3s start. After editing the config, apply it with:
+
+```bash
+sudo k3os config --firewall
+```
+
+This regenerates and reloads only the firewall rules, in a single step that never leaves the
+node open, and exits non-zero if they could not be applied. Setting `enabled: false` and
+running it again removes the rules. A plain `sudo k3os config` also reloads the firewall, but
+it applies the rest of the configuration too, **including a k3s restart**; on a single-node
+cluster the API and workloads are briefly unavailable.
+
+After each reload the service checks that the kernel holds exactly the rules in
+`/etc/k3os/firewall.rules4` and `firewall.rules6`, and loads them again once if not.
 
 **Multi-node clusters**: the `single-node` profile does not open inter-node ports (kubelet
 10250, flannel VXLAN 8472/udp, WireGuard 51820-51821/udp, etcd 2379-2380, embedded registry
