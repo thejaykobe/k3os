@@ -1,6 +1,8 @@
 package firewall
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -119,6 +121,50 @@ func TestInvalid(t *testing.T) {
 	} {
 		if _, err := Generate(fw, nil); err == nil {
 			t.Errorf("%s: expected error", name)
+		}
+	}
+}
+
+func TestWrite(t *testing.T) {
+	dir := t.TempDir()
+	old4, old6 := RulesV4, RulesV6
+	RulesV4, RulesV6 = filepath.Join(dir, "k3os", "firewall.rules4"), filepath.Join(dir, "k3os", "firewall.rules6")
+	defer func() { RulesV4, RulesV6 = old4, old6 }()
+
+	cfg := &config.CloudConfig{}
+	cfg.K3OS.Firewall = &config.Firewall{Enabled: true}
+	if err := Write(cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.K3OS.Firewall.AllowSSH = true
+	if err := Write(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{RulesV4, RulesV6} {
+		st, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != 0600 {
+			t.Errorf("%s: mode %v, want 0600", f, st.Mode().Perm())
+		}
+		b, _ := os.ReadFile(f)
+		has(t, string(b), "-p tcp --dport 22 -j RETURN")
+		if !strings.HasSuffix(string(b), "COMMIT\n") {
+			t.Errorf("%s: not a complete restore file", f)
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "k3os", ".*")); len(left) != 0 {
+		t.Errorf("temporary files left behind: %v", left)
+	}
+
+	cfg.K3OS.Firewall.Enabled = false
+	if err := Write(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{RulesV4, RulesV6} {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Errorf("%s: still present with the firewall disabled", f)
 		}
 	}
 }
