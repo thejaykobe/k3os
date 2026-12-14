@@ -6,15 +6,15 @@
 
 ## Maintenance lifecycle
 
-Each release is tagged on three active branches, one per k3s minor. The actively-maintained set is `v1.34.x`, `v1.35.x`, `v1.36.x`. Earlier minors (`v1.30.x`, `v1.33.x`) are frozen at their final `-1.0.1` tag; nodes still on them see no new upgrades.
+Each release is tagged on three active branches, one per k3s minor. The actively-maintained set is `v1.35.x`, `v1.36.x`, `v1.37.x`. `v1.34.x` is frozen at `v1.34.12_k3s1-1.0.6-rc1`, and earlier minors (`v1.30.x`, `v1.33.x`) at their final `-1.0.1` tag; nodes still on them see no new upgrades until they move to a maintained channel.
 
 ## Per-minor upgrade channels
 
-Every image ships the channel plan for each maintained minor (`k3os-1-34.yaml`, `k3os-1-35.yaml`, `k3os-1-36.yaml`) under [overlay/share/rancher/k3s/server/manifests/system-upgrade-plans](https://github.com/thejaykobe/k3os/tree/v1.36.x/overlay/share/rancher/k3s/server/manifests/system-upgrade-plans). The dashed filenames are required: k3s derives an AddOn name by truncating at the first dot, so `k3os-1.NN.yaml` collapsed into a single `k3os-1` AddOn and the plans clobbered each other on reconcile. Dashes keep each plan's AddOn identity unique.
+Every image ships a channel plan for each maintained minor (`k3os-1-35.yaml`, `k3os-1-36.yaml`, `k3os-1-37.yaml`), plus the frozen `k3os-1-34.yaml`, under [overlay/share/rancher/k3s/server/manifests/system-upgrade-plans](https://github.com/thejaykobe/k3os/tree/v1.37.x/overlay/share/rancher/k3s/server/manifests/system-upgrade-plans). The dashed filenames are required: k3s derives an AddOn name by truncating at the first dot, so `k3os-1.NN.yaml` collapsed into a single `k3os-1` AddOn and the plans clobbered each other on reconcile. Dashes keep each plan's AddOn identity unique.
 
 To put a node on a channel, label it:
 
-    kubectl label nodes --all 'k3os.io/upgrade=latest-1.36.x' --overwrite
+    kubectl label nodes --all 'k3os.io/upgrade=latest-1.37.x' --overwrite
 
 Because every image carries every channel, a node can move between channels (e.g. `latest-1.35.x` → `latest-1.36.x`) just by changing that label. Each plan's pinned `version` is bumped per release so nodes on a channel auto-upgrade as new patches land on that minor.
 
@@ -36,6 +36,81 @@ If you have affected nodes already stuck on the old flow, the one-time cleanup i
 
 Every tag build runs `anchore/scan-action` against the just-pushed multi-arch image and uploads SARIF to the GitHub Security tab (category `grype-image`). The scan reports findings but does not fail the build; cert-rotating / dep-bumping each release keeps the finding count moving in the right direction.
 
+
+## What's new in 1.0.8
+
+Tags: `v1.35.11_k3s1-1.0.8`, `v1.36.7_k3s1-1.0.8`, `v1.37.3_k3s1-1.0.8` (kernel `5.15.0-208`,
+Go 1.26.12, refreshed userland tools). The firewall is opt-in; the guest-agent changes and
+fixes below take effect on the first boot of 1.0.8.
+
+### Host firewall (opt-in)
+
+`k3os.firewall` closes every port on the node except the Kubernetes API (6443) and the
+Traefik ingress (80/443). **SSH is blocked by default** once it is on. Before enabling it on
+a node you manage over SSH, add your management network to `trusted_sources` (or set
+`allow_ssh: true`), or you will need the console to get back in.
+
+```yaml
+k3os:
+  firewall:
+    enabled: true
+    trusted_sources:
+    - 192.168.10.0/24   # management network: may reach every port, SSH included
+    log_dropped: true   # optional: log dropped packets as "k3os-fw: ..."
+```
+
+- New nodes: put the block in `config.yaml` before installing; the rules load at boot,
+  before the network and k3s start.
+- Running nodes: edit `/var/lib/rancher/k3os/config.yaml` (or add a file under
+  `/var/lib/rancher/k3os/config.d/`), then run `sudo k3os config --firewall`. It reloads only
+  the firewall, without restarting k3s, and exits non-zero if the rules could not be applied.
+- Open SSH for a maintenance window and close it again:
+
+  ```bash
+  printf 'k3os:\n  firewall:\n    allow_ssh: true\n' | sudo tee /var/lib/rancher/k3os/config.d/90-ssh.yaml
+  sudo k3os config --firewall
+  # ...work...
+  sudo rm /var/lib/rancher/k3os/config.d/90-ssh.yaml && sudo k3os config --firewall
+  ```
+
+- Check it: `sudo rc-service k3os-firewall status`, `sudo iptables -t mangle -S K3OS-FIREWALL`,
+  and with `log_dropped`, `sudo dmesg | grep k3os-fw:`.
+- Multi-node clusters: list every node's address (or their subnet) in `trusted_sources` on
+  every node; the single-node profile does not open the inter-node ports.
+
+Full reference: [`k3os.firewall`](#k3osfirewall).
+
+### Guest agents for Xen, Proxmox and VMware
+
+The guest agent for the detected hypervisor is enabled at boot, and no other:
+
+- **XCP-ng / XenServer**: new `xe-guest-utilities`; the host shows the VM's IPs and OS.
+- **Proxmox VE** (and other KVM hosts): `qemu-guest-agent` runs only when the VM has the
+  agent channel. Enable *VM → Options → QEMU Guest Agent*, then stop and start the VM.
+- **VMware**: `open-vm-tools` now runs only on VMware.
+
+See [Hypervisor guest agents](#hypervisor-guest-agents).
+
+### Fixes
+
+- `ccapply`, `issue` and `cloud-config` no longer show as `crashed` in `rc-status` after
+  every boot, and `open-vm-tools` no longer shows as `crashed` off VMware, so `rc-status`
+  and `rc-service <name> status` reflect real failures.
+- `k3os config` no longer rewrites `write_files` entries that have not changed. Rewriting a
+  connman service file made connman drop and re-add the node's address on every run.
+
+### Upgrading to 1.0.8
+
+Upgrade as usual through your node's channel (see
+[Per-minor upgrade channels](#per-minor-upgrade-channels)); every 1.0.8 image pins all
+channel plans to 1.0.8. Upgrading never closes ports by itself: the firewall stays off until
+`enabled: true` is set. To check a node after the upgrade:
+
+```bash
+grep PRETTY /etc/os-release   # e.g. PRETTY_NAME="k3OS v1.37.3_k3s1-1.0.8"
+sudo rc-status boot           # your hypervisor's guest agent, nothing "crashed"
+sudo rc-status default
+```
 
 # k3OS
 
@@ -236,8 +311,8 @@ Kubernetes. The configuration file is found at
 
 ```
 /k3os/system/config.yaml
-/var/lib/thejaykobe/k3os/config.yaml
-/var/lib/thejaykobe/k3os/config.d/*
+/var/lib/rancher/k3os/config.yaml
+/var/lib/rancher/k3os/config.d/*
 ```
 
 The `/k3os/system/config.yaml` file is reserved for the system installation and should not be
@@ -245,7 +320,7 @@ modified on a running system. This file is usually populated by during the image
 installation process and contains important bootstrap information (such as networking or cloud-init
 data sources).
 
-The `/var/lib/thejaykobe/k3os/config.yaml` or `config.d/*` files are intended to be used at runtime.
+The `/var/lib/rancher/k3os/config.yaml` or `config.d/*` files are intended to be used at runtime.
 These files can be manipulated manually, through scripting, or managed with the Kubernetes operator.
 
 ### Sample `config.yaml`
@@ -308,6 +383,13 @@ k3os:
   taints:
   - key1=value1:NoSchedule
   - key1=value1:NoExecute
+  firewall:
+    enabled: true
+    allow_ssh: true
+    tcp_ports:
+    - 8443
+    trusted_sources:
+    - 192.168.10.0/24
 ```
 
 Refer to the [configuration reference](#configuration-reference) for full details of each
@@ -376,6 +458,21 @@ All other networking configuration should be done by configuring connman directl
 `write_files` key to create connman [service](https://manpages.debian.org/testing/connman/connman-service.config.5.en.html)
 files.
 
+### Hypervisor guest agents
+
+At boot `virt-what` detects the hypervisor and only the matching guest agent is enabled;
+on bare metal or an unrecognized hypervisor none run.
+
+| Hypervisor | Service | Enabled when |
+|---|---|---|
+| Proxmox VE, libvirt, OpenStack (KVM/QEMU) | `qemu-guest-agent` | the VM has the guest agent channel. On Proxmox: VM → Options → QEMU Guest Agent → Enabled, then a full stop/start of the VM |
+| XCP-ng, XenServer (Xen HVM / PV guests) | `xe-guest-utilities` | always on a Xen guest; never on dom0 |
+| VMware ESXi / Workstation / Fusion | `open-vm-tools` | always on VMware |
+| Hyper-V | `hv_kvp_daemon`, `hv_vss_daemon`, `hv_fcopy_daemon` | always on Hyper-V |
+
+Check with `rc-status boot`. With the agent running, the hypervisor shows the VM's IP
+addresses and OS (Proxmox also uses it for clean shutdown and fs-freeze snapshots).
+
 ## Upgrade and Maintenance
 
 Upgrading and reconfiguring k3OS is all handled through the Kubernetes operator. The operator
@@ -413,15 +510,15 @@ When using an overlay install such as on Raspberry Pi (see [ARM Overlay Installa
 
 ```bash
 export K3OS_VERSION=v0.10.0
-/usr/share/thejaykobe/k3os/scripts/k3os-upgrade-rootfs
-/usr/share/thejaykobe/k3os/scripts/k3os-upgrade-kernel
+/usr/share/rancher/k3os/scripts/k3os-upgrade-rootfs
+/usr/share/rancher/k3os/scripts/k3os-upgrade-kernel
 ```
 
 You should always remember to backup your data first, and reboot after upgrading.
 
 #### Manual Upgrade Scripts Have Been DEPRECATED
 
-These scripts have been deprecated as of v0.9.0 are still on the system at `/usr/share/thejaykobe/k3os/scripts`.
+These scripts have been deprecated as of v0.9.0 are still on the system at `/usr/share/rancher/k3os/scripts`.
 
 ## Building
 
@@ -455,6 +552,10 @@ ssh_authorized_keys:
 
 A list of files to write to disk on boot. These files can be either plain text, gziped, base64 encoded,
 or base64+gzip encoded.
+
+`k3os config` writes them again on every run, except files that are already on disk with the
+same content, permissions and owner (1.0.8+). Services that watch their configuration, such as
+connman with `/var/lib/connman/*.config`, therefore only react when a file actually changes.
 
 Example
 
@@ -714,6 +815,76 @@ k3os:
   taints:
   - "key1=value1:NoSchedule"
   - "key1=value1:NoExecute"
+```
+
+### `k3os.firewall`
+
+An iptables host firewall that closes every port on the node except the ones a
+single-node deployment needs. It is **off** unless `enabled` is set. When on, traffic
+addressed to the node is dropped unless it is:
+
+- a reply to a connection the node or a pod made (conntrack ESTABLISHED/RELATED),
+- from a trusted interface: `lo`, `cni0` and the flannel interfaces (so pods can still
+  reach the kubelet, the API server and hostPorts), plus `trusted_interfaces`,
+- from one of `trusted_sources`, which may reach every port,
+- ICMP echo (unless `disable_ping`), ICMPv6 neighbor discovery and DHCP replies,
+- to an open port: the profile's ports, tcp/22 if `allow_ssh`, and `tcp_ports`/`udp_ports`.
+
+**SSH (tcp/22) is blocked by default.** Set `allow_ssh: true` to open it, or list your
+management network under `trusted_sources`. Console access is unaffected.
+
+The rules sit in a `K3OS-FIREWALL` chain at the top of the `mangle` table's `PREROUTING`
+chain, which runs before kube-proxy and the CNI rewrite addresses. NodePorts and
+`LoadBalancer` services published by ServiceLB are therefore closed too, unless their port
+is listed. kube-proxy, flannel and network-policy resyncs do not touch the chain. Packets
+from outside the node addressed straight into the pod or service network (`--cluster-cidr`
+and `--service-cidr` from `k3s_args`, default `10.42.0.0/16` and `10.43.0.0/16`) are
+dropped, so the only way in is a published port.
+
+| Key                  | Default       | Description |
+|----------------------|---------------|-------------|
+| `enabled`            | `false`       | Turn the firewall on. |
+| `profile`            | `single-node` | `single-node` opens tcp 6443 (Kubernetes API), 80 and 443 (Traefik ingress). `none` opens nothing but what you list. |
+| `allow_ssh`          | `false`       | Open tcp/22. |
+| `tcp_ports`          |               | Extra TCP ports; a port (`8443`) or a range (`30000-32767`). |
+| `udp_ports`          |               | Extra UDP ports, same format. |
+| `trusted_sources`    |               | IPv4/IPv6 addresses or CIDRs allowed to reach every port. |
+| `trusted_interfaces` |               | Extra interfaces treated like `lo`; a trailing `+` matches a prefix (`cali+`). Needed for CNIs other than flannel. |
+| `disable_ping`       | `false`       | Drop ICMP echo requests. |
+| `log_dropped`        | `false`       | Log dropped packets (rate limited) with the prefix `k3os-fw: `. |
+
+The firewall is applied at boot by the `k3os-firewall` OpenRC service, before the network and
+k3s start. After editing the config, apply it with:
+
+```bash
+sudo k3os config --firewall
+```
+
+This regenerates and reloads only the firewall rules, in a single step that never leaves the
+node open, and exits non-zero if they could not be applied. Setting `enabled: false` and
+running it again removes the rules. A plain `sudo k3os config` also reloads the firewall, but
+it applies the rest of the configuration too, **including a k3s restart**; on a single-node
+cluster the API and workloads are briefly unavailable.
+
+After each reload the service checks that the kernel holds exactly the rules in
+`/etc/k3os/firewall.rules4` and `firewall.rules6`, and loads them again once if not.
+
+**Multi-node clusters**: the `single-node` profile does not open inter-node ports (kubelet
+10250, flannel VXLAN 8472/udp, WireGuard 51820-51821/udp, etcd 2379-2380, embedded registry
+5001). Put the other nodes' addresses or subnet in `trusted_sources` on every node.
+
+Example
+
+```yaml
+k3os:
+  firewall:
+    enabled: true
+    allow_ssh: true
+    tcp_ports:
+    - 30080
+    trusted_sources:
+    - 192.168.10.0/24
+    log_dropped: true
 ```
 
 ## License
