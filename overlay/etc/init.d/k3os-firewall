@@ -41,10 +41,21 @@ _apply() {
 	fi
 	# Declaring the chain in the file flushes and refills it in a single
 	# transaction, so a reload never leaves the node open.
-	${cmd}-restore -w --noflush < "$file" || return 1
-	if ! $cmd -w -t mangle -C PREROUTING -j $CHAIN 2>/dev/null; then
-		$cmd -w -t mangle -I PREROUTING 1 -j $CHAIN || return 1
-	fi
+	local want have try
+	want=$(grep -c "^-A $CHAIN " "$file")
+	for try in 1 2; do
+		${cmd}-restore -w --noflush < "$file" || return 1
+		if ! $cmd -w -t mangle -C PREROUTING -j $CHAIN 2>/dev/null; then
+			$cmd -w -t mangle -I PREROUTING 1 -j $CHAIN || return 1
+		fi
+		# Check what the kernel holds, not what we sent: k3s rewrites
+		# tables in the same netfilter namespace while it starts.
+		have=$($cmd -w -t mangle -S $CHAIN 2>/dev/null | grep -c "^-A $CHAIN ")
+		[ "$have" = "$want" ] && return 0
+		ewarn "$cmd: $CHAIN has $have rules, expected $want (attempt $try)"
+		logger -t k3os-firewall "$cmd: $CHAIN has $have rules, expected $want (attempt $try)" 2>/dev/null
+	done
+	return 1
 }
 
 _load() {

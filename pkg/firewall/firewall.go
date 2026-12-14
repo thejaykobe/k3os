@@ -17,6 +17,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -305,13 +306,58 @@ func Write(cfg *config.CloudConfig) error {
 			"inter-node traffic (kubelet 10250, flannel 8472/udp) will be dropped", cfg.K3OS.ServerURL)
 	}
 
-	if err := os.MkdirAll(RulesDir, 0755); err != nil {
+	// Stage both files before renaming either, so a failure leaves the old
+	// pair in place rather than a new v4 next to a stale v6.
+	tmp4, err := stage(RulesV4, rules.V4)
+	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(RulesV4, []byte(rules.V4), 0600); err != nil {
+	tmp6, err := stage(RulesV6, rules.V6)
+	if err != nil {
+		os.Remove(tmp4)
 		return err
 	}
-	return os.WriteFile(RulesV6, []byte(rules.V6), 0600)
+	if err := os.Rename(tmp4, RulesV4); err != nil {
+		os.Remove(tmp4)
+		os.Remove(tmp6)
+		return err
+	}
+	if err := os.Rename(tmp6, RulesV6); err != nil {
+		os.Remove(tmp6)
+		return err
+	}
+	return nil
+}
+
+// stage writes data to a temporary file next to path and returns its name.
+// Renaming it over path is atomic, so the k3os-firewall service never reads
+// a truncated file: an empty one would make it remove the chain and leave
+// the node open.
+func stage(path, data string) (string, error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	_, err = f.WriteString(data)
+	if err == nil {
+		err = f.Chmod(0600)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(name)
+		return "", err
+	}
+	return name, nil
 }
 
 // Reload writes the rule files and applies them through the k3os-firewall
