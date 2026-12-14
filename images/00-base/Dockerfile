@@ -66,9 +66,13 @@ RUN apk --no-cache add \
     vim \
     wireguard-tools \
     wpa_supplicant \
+    xe-guest-utilities \
     xfsprogs \
     xz \
  && mv -vf /etc/conf.d/qemu-guest-agent /etc/conf.d/qemu-guest-agent.orig \
+ && mkdir -p /usr/share/xe-guest-utilities \
+ && apk list -I xe-guest-utilities | sed -nE 's/^xe-guest-utilities-([0-9.]+)-r.*/\1/p' > /usr/share/xe-guest-utilities/version \
+ && grep -qE '^[0-9]+\.[0-9]+' /usr/share/xe-guest-utilities/version \
  && mv -vf /etc/conf.d/rngd             /etc/conf.d/rngd.orig \
  && mv -vf /etc/conf.d/udev-settle      /etc/conf.d/udev-settle.orig \
 # replicate the default "no idea, friend" behavior of virt-what

@@ -1,0 +1,61 @@
+#!/sbin/openrc-run
+#
+# Xen guest agent for XCP-ng / XenServer / Citrix Hypervisor: xe-daemon
+# publishes the OS, IP addresses and memory use to xenstore, so the host
+# shows the VM's IPs and "management agent detected".
+#
+# libexec/k3os/boot only enables this on a Xen guest (virt-what reports
+# xen-hvm or xen-domU). It replaces the Alpine package's script, which
+# backgrounds the daemon itself, so OpenRC could neither track nor restart
+# it and always reported it as started.
+
+description="Xen guest agent (xe-daemon)"
+
+command=/usr/sbin/xe-daemon
+supervisor=supervise-daemon
+pidfile=/run/xe-daemon.pid
+respawn_delay=5
+respawn_max=5
+
+DISTRO_CACHE=/var/cache/xe-linux-distribution
+VERSION_FILE=/usr/share/xe-guest-utilities/version
+
+depend() {
+	need localmount
+	after bootmisc
+}
+
+start_pre() {
+	if [ ! -e /dev/xen/xenbus ] && [ ! -e /proc/xen/xenbus ]; then
+		# Older kernels expose xenstore only through xenfs.
+		mkdir -p /proc/xen 2>/dev/null
+		mount -t xenfs xenfs /proc/xen 2>/dev/null
+	fi
+	if [ ! -e /dev/xen/xenbus ] && [ ! -e /proc/xen/xenbus ]; then
+		eerror "No xenstore device (/dev/xen/xenbus); not a Xen guest?"
+		return 1
+	fi
+	# xe-daemon reports the OS name/version it finds in this file.
+	mkdir -p "${DISTRO_CACHE%/*}"
+	/usr/sbin/xe-linux-distribution "$DISTRO_CACHE" || ewarn "Could not detect the distribution"
+}
+
+start_post() {
+	# Alpine's build leaves the version as "@PRODUCT_MAJOR_VERSION@"
+	# placeholders, which the host shows as the tools version. Correct them
+	# once xe-daemon has written its own values; it does not rewrite them.
+	local v major minor micro i
+	v=$(cat "$VERSION_FILE" 2>/dev/null) || return 0
+	major=${v%%.*}; v=${v#*.}
+	minor=${v%%.*}; micro=${v#*.}
+	[ "$micro" = "$minor" ] && micro=0
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		/usr/bin/xenstore-exists attr/PVAddons/Installed 2>/dev/null && break
+		sleep 1
+	done
+	/usr/bin/xenstore-write attr/PVAddons/MajorVersion "$major" \
+		attr/PVAddons/MinorVersion "$minor" \
+		attr/PVAddons/MicroVersion "$micro" 2>/dev/null \
+		|| ewarn "Could not record the guest tools version in xenstore"
+	return 0
+}

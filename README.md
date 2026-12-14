@@ -383,6 +383,21 @@ All other networking configuration should be done by configuring connman directl
 `write_files` key to create connman [service](https://manpages.debian.org/testing/connman/connman-service.config.5.en.html)
 files.
 
+### Hypervisor guest agents
+
+At boot `virt-what` detects the hypervisor and only the matching guest agent is enabled;
+on bare metal or an unrecognized hypervisor none run.
+
+| Hypervisor | Service | Enabled when |
+|---|---|---|
+| Proxmox VE, libvirt, OpenStack (KVM/QEMU) | `qemu-guest-agent` | the VM has the guest agent channel. On Proxmox: VM → Options → QEMU Guest Agent → Enabled, then a full stop/start of the VM |
+| XCP-ng, XenServer (Xen HVM / PV guests) | `xe-guest-utilities` | always on a Xen guest; never on dom0 |
+| VMware ESXi / Workstation / Fusion | `open-vm-tools` | always on VMware |
+| Hyper-V | `hv_kvp_daemon`, `hv_vss_daemon`, `hv_fcopy_daemon` | always on Hyper-V |
+
+Check with `rc-status boot`. With the agent running, the hypervisor shows the VM's IP
+addresses and OS (Proxmox also uses it for clean shutdown and fs-freeze snapshots).
+
 ## Upgrade and Maintenance
 
 Upgrading and reconfiguring k3OS is all handled through the Kubernetes operator. The operator
