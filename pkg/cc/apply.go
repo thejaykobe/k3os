@@ -42,6 +42,15 @@ func RunApply(cfg *config.CloudConfig) error {
 	)
 }
 
+// FirewallApply regenerates and reloads only the k3os.firewall rules
+// (`k3os config --firewall`). Unlike RunApply it does not re-run the k3s
+// install, which restarts k3s, or rewrite network and other files.
+func FirewallApply(cfg *config.CloudConfig) error {
+	return runApplies(cfg,
+		ApplyFirewallReload,
+	)
+}
+
 func InstallApply(cfg *config.CloudConfig) error {
 	return runApplies(cfg,
 		ApplyK3SWithRestart,

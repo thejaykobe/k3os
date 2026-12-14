@@ -17,6 +17,7 @@ var (
 	installPhase = false
 	dump         = false
 	dumpJSON     = false
+	firewallOnly = false
 )
 
 // Command `config`
@@ -45,6 +46,11 @@ func Command() cli.Command {
 				Usage:       "Run install stage",
 			},
 			cli.BoolFlag{
+				Name:        "firewall",
+				Destination: &firewallOnly,
+				Usage:       "Apply only k3os.firewall: regenerate and reload the rules without restarting k3s or touching the network",
+			},
+			cli.BoolFlag{
 				Name:        "dump",
 				Destination: &dump,
 				Usage:       "Print current configuration",
@@ -61,10 +67,16 @@ func Command() cli.Command {
 			}
 			return nil
 		},
-		Action: func(*cli.Context) {
+		Action: func(*cli.Context) error {
 			if err := Main(); err != nil {
 				logrus.Error(err)
+				// Other modes keep their historical exit status of 0 on
+				// error; a firewall-only apply is meant to be scripted.
+				if firewallOnly {
+					return cli.NewExitError("", 1)
+				}
 			}
+			return nil
 		},
 	}
 }
@@ -82,6 +94,8 @@ func Main() error {
 		return cc.BootApply(&cfg)
 	} else if installPhase {
 		return cc.InstallApply(&cfg)
+	} else if firewallOnly {
+		return cc.FirewallApply(&cfg)
 	} else if dump {
 		return config.Write(cfg, os.Stdout)
 	} else if dumpJSON {
