@@ -39,7 +39,8 @@ Every tag build runs `anchore/scan-action` against the just-pushed multi-arch im
 
 ## What's new in 1.0.8
 
-Tags: `v1.35.11_k3s1-1.0.8`, `v1.36.7_k3s1-1.0.8`, `v1.37.3_k3s1-1.0.8` (kernel `5.15.0-208`,
+Tags: `v1.35.12_k3s1-1.0.8`, `v1.36.8_k3s1-1.0.8`, `v1.37.4_k3s1-1.0.8` (k3s v1.35.12 / v1.36.8 /
+v1.37.4, kernel `5.15.0-217` with the fix for CVE-2026-139281 in netfilter IPv6 reassembly,
 Go 1.26.12, refreshed userland tools). The firewall is opt-in; the guest-agent changes and
 fixes below take effect on the first boot of 1.0.8.
 
@@ -109,7 +110,7 @@ channel plans to 1.0.8. Upgrading never closes ports by itself: the firewall sta
 `enabled: true` is set. To check a node after the upgrade:
 
 ```bash
-grep PRETTY /etc/os-release   # e.g. PRETTY_NAME="k3OS v1.37.3_k3s1-1.0.8"
+grep PRETTY /etc/os-release   # e.g. PRETTY_NAME="k3OS v1.37.4_k3s1-1.0.8"
 sudo rc-status boot           # your hypervisor's guest agent, nothing "crashed"
 sudo rc-status default
 ```
